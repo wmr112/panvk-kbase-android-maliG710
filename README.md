@@ -105,6 +105,19 @@ Notes:
 - On v11 the first BC decode with a cold shader cache took about 5 s on build 116; build 122g brings it down to about 0.5 s.
 - No fps comparison against the older RC4 release is claimed here.
 
+## Community validation: Mali-G710 (MT6983, Termux + proot)
+
+Verified locally on a OnePlus PHP110 (MediaTek Dimensity 9000, Mali-G710 MC10,
+`0xa8620004`, kbase UAPI 1.18) using the glibc ICD inside a proot Ubuntu 24.04
+container with Termux:X11 + XFCE4:
+
+- `vulkaninfo --summary`: `deviceName = Mali-G710 MC10`, `driverName = panvk`, Vulkan 1.4.363
+- `vkmark --winsys xcb` all 7 scenes (800x600): Score 463
+- OpenGL through Zink: `zink Vulkan 1.4(Mali-G710 MC10 (MESA_PANVK))`, `glxgears` ~205-248 FPS
+
+See [docs/DEVICE-MT6983-MALI-G710.md](docs/DEVICE-MT6983-MALI-G710.md) for
+build/runtime steps and notes.
+
 ## Known issues
 
 - Fallout 4 on the DXVK path shows a black face.
