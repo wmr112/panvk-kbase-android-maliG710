@@ -112,3 +112,30 @@ apiVersion = 1.4.363
   frame.
 - Container audio may print ALSA `Could not open device` if PulseAudio is not
   mapped to the container (`PULSE_SERVER=tcp:127.0.0.1:4713`).
+
+## Local fixes for Zink memory blow-up (2026-12-21)
+
+On Slay the Spire with system Mesa Zink, Zink sets
+`VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT` on every
+single-sampled image whenever PanVK advertises
+`VK_EXT_multisampled_render_to_single_sampled`. PanVK then creates and counts
+2x/4x/8x/16x companion images (`ms_imgs`), inflating a 16 MiB 2048x2048 RGBA
+texture to about 496 MiB; four textures consumed ~1.9 GiB and total
+`VkDeviceMemory` reached 6+ GiB, triggering the Android LMK kill of Termux.
+
+Two local patches under `patches/local/` record the fix. Apply them after
+`jm-v7-wip`:
+
+```sh
+git -C work/mesa apply patches/local/001-pan_kmod-bo-memory-limit.patch
+git -C work/mesa apply patches/local/002-panvk-disable-msrtss-for-zink.patch
+```
+
+- `001-pan_kmod-bo-memory-limit.patch`: hard cap on total live `pan_kmod` BO
+  bytes. Default 4 GiB; override with `PANVK_MEM_LIMIT_MB=<MiB>`, `0`
+  disables. Over-limit allocations return OOM to the application instead of
+  starving the whole system.
+- `002-panvk-disable-msrtss-for-zink.patch`: stop advertising
+  `VK_EXT_multisampled_render_to_single_sampled` and its feature. With the
+  fix, Slay the Spire `VkDeviceMemory` drops from 6+ GiB to ~870 MiB and the
+  game reaches its main menu.

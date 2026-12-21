@@ -1,0 +1,36 @@
+Purpose: do not advertise VK_EXT_multisampled_render_to_single_sampled so Zink stops forcing 2x/4x/8x/16x companion image allocations on every single-sampled texture, which inflated a 16 MiB 2048x2048 texture to ~496 MiB
+Source/Reference: local fix; Zink sets VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT on all single-sampled images when the extension is advertised
+Tested GPU: Mali-G710 MC10, MediaTek MT6983
+Tested Kbase UAPI: 1.18, CSF
+Mesa base range: 5a07217f + g615-v11-csf (228 patches) + jm-v7-wip <= 0175
+Dependencies: apply after jm-v7-wip, see docs/DEVICE-MT6983-MALI-G710.md
+Validation test: Slay the Spire VkDeviceMemory drops from 6GB+ to ~870MB and reaches the main menu
+---
+diff --git a/src/panfrost/vulkan/panvk_vX_physical_device.c b/src/panfrost/vulkan/panvk_vX_physical_device.c
+index e4bebf3..51e1df8 100644
+--- a/src/panfrost/vulkan/panvk_vX_physical_device.c
++++ b/src/panfrost/vulkan/panvk_vX_physical_device.c
+@@ -192,7 +192,11 @@ panvk_per_arch(get_physical_device_extensions)(
+       .EXT_pageable_device_local_memory = PAN_ARCH >= 10,
+       .EXT_non_seamless_cube_map = true,
+       .EXT_mutable_descriptor_type = true,
+-      .EXT_multisampled_render_to_single_sampled = true,
++      /* Disabled: Zink sets VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT
++       * on every single-sampled image when the extension is advertised, and
++       * PanVK then allocates 2x/4x/8x/16x companion images for every texture,
++       * inflating a 16 MiB 2048x2048 texture to ~496 MiB. */
++      .EXT_multisampled_render_to_single_sampled = false,
+       .EXT_multi_draw = PAN_ARCH >= 10,
+       .EXT_physical_device_drm = true,
+       .EXT_pipeline_creation_cache_control = true,
+@@ -829,8 +833,8 @@ panvk_per_arch(get_physical_device_features)(
+       .swapchainMaintenance1 = true,
+ #endif
+ 
+-      /* VK_EXT_multisampled_render_to_single_sampled */
+-      .multisampledRenderToSingleSampled = true,
++      /* VK_EXT_multisampled_render_to_single_sampled (disabled, see extensions) */
++      .multisampledRenderToSingleSampled = false,
+ 
+ #ifdef PANVK_USE_WSI_PLATFORM
+       /* VK_EXT_present_timing */

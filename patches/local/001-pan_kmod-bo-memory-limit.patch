@@ -1,0 +1,166 @@
+Purpose: cap total live pan_kmod BO bytes with a hard limit so a runaway GPU allocation returns OOM instead of triggering Android LMK kills of the whole Termux process
+Source/Reference: local fix; Slay the Spire under Zink on Mali-G710 MC10
+Tested GPU: Mali-G710 MC10, MediaTek MT6983
+Tested Kbase UAPI: 1.18, CSF
+Mesa base range: 5a07217f + g615-v11-csf (228 patches) + jm-v7-wip <= 0175
+Dependencies: apply after jm-v7-wip, see docs/DEVICE-MT6983-MALI-G710.md
+Validation test: Slay the Spire memory exhaustion returns allocation failure instead of killing Termux
+---
+diff --git a/src/panfrost/lib/kmod/pan_kmod.c b/src/panfrost/lib/kmod/pan_kmod.c
+index 277df8c..bdde7f8 100644
+--- a/src/panfrost/lib/kmod/pan_kmod.c
++++ b/src/panfrost/lib/kmod/pan_kmod.c
+@@ -130,15 +130,69 @@ pan_kmod_dev_destroy(struct pan_kmod_dev *dev)
+    dev->ops->dev_destroy(dev);
+ }
+ 
++static bool
++pan_kmod_bo_mem_take(struct pan_kmod_dev *dev, uint64_t size)
++{
++   if (!dev->bo_mem.limit)
++      return true;
++
++   bool ok = false;
++   simple_mtx_lock(&dev->bo_mem.lock);
++   if (size <= dev->bo_mem.limit &&
++       dev->bo_mem.bytes <= dev->bo_mem.limit - size) {
++      dev->bo_mem.bytes += size;
++      ok = true;
++   }
++   simple_mtx_unlock(&dev->bo_mem.lock);
++
++   if (!ok) {
++      static unsigned fail_logged;
++      if (p_atomic_inc_return(&fail_logged) <= 4) {
++         mesa_loge("pan_kmod: BO allocation of %" PRIu64 " bytes refused: "
++                   "PANVK_MEM_LIMIT_MB cap (%" PRIu64 " bytes) reached",
++                   size, dev->bo_mem.limit);
++      }
++   }
++   return ok;
++}
++
++static void
++pan_kmod_bo_mem_drop(struct pan_kmod_dev *dev, uint64_t size)
++{
++   if (!dev->bo_mem.limit)
++      return;
++
++   simple_mtx_lock(&dev->bo_mem.lock);
++   assert(dev->bo_mem.bytes >= size);
++   dev->bo_mem.bytes -= size;
++   simple_mtx_unlock(&dev->bo_mem.lock);
++}
++
++static void
++pan_kmod_bo_mem_release(struct pan_kmod_bo *bo)
++{
++   if (!bo->bo_mem_counted)
++      return;
++
++   bo->bo_mem_counted = false;
++   pan_kmod_bo_mem_drop(bo->dev, bo->size);
++}
++
+ struct pan_kmod_bo *
+ pan_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
+                   uint64_t size, uint32_t flags)
+ {
+    struct pan_kmod_bo *bo;
+ 
++   if (!pan_kmod_bo_mem_take(dev, size))
++      return NULL;
++
+    bo = dev->ops->bo_alloc(dev, exclusive_vm, size, flags);
+-   if (!bo)
++   if (!bo) {
++      pan_kmod_bo_mem_drop(dev, size);
+       return NULL;
++   }
++   bo->bo_mem_counted = dev->bo_mem.limit != 0;
+ 
+    /* We intentionally don't take the lock when filling the sparse array,
+     * because we just created the BO, and haven't exported it yet, so
+@@ -149,6 +203,7 @@ pan_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
+ 
+    if (!slot) {
+       mesa_loge("failed to allocate slot in the handle_to_bo array");
++      pan_kmod_bo_mem_release(bo);
+       bo->dev->ops->bo_free(bo);
+       return NULL;
+    }
+@@ -184,6 +239,7 @@ pan_kmod_bo_put(struct pan_kmod_bo *bo)
+ 
+       assert(slot);
+       *slot = NULL;
++      pan_kmod_bo_mem_release(bo);
+       bo->dev->ops->bo_free(bo);
+    }
+ 
+diff --git a/src/panfrost/lib/kmod/pan_kmod.h b/src/panfrost/lib/kmod/pan_kmod.h
+index b61d6e3..d3e2a8d 100644
+--- a/src/panfrost/lib/kmod/pan_kmod.h
++++ b/src/panfrost/lib/kmod/pan_kmod.h
+@@ -187,6 +187,9 @@ struct pan_kmod_bo {
+    /* Combination of pan_kmod_bo_flags flags. */
+    uint32_t flags;
+ 
++   /* True if this BO is counted in dev->bo_mem.bytes. */
++   bool bo_mem_counted;
++
+    /* True if some deferred syncs targetting this BO are pending. */
+    bool has_pending_deferred_syncs;
+ 
+@@ -672,6 +675,14 @@ struct pan_kmod_dev {
+ 
+    /* User private data. Use pan_kmod_dev_{set,get}_user_priv() to access it. */
+    void *user_priv;
++
++   /* Hard cap on total live BO bytes. Defaults to 4 GiB; override with
++    * PANVK_MEM_LIMIT_MB=<MiB>, 0 disables the cap. */
++   struct {
++      simple_mtx_t lock;
++      uint64_t bytes;
++      uint64_t limit;
++   } bo_mem;
+ };
+ 
+ #define pan_kmod_ioctl(fd, op, arg)                                          \
+diff --git a/src/panfrost/lib/kmod/pan_kmod_backend.h b/src/panfrost/lib/kmod/pan_kmod_backend.h
+index 8a3ad16..fa3821a 100644
+--- a/src/panfrost/lib/kmod/pan_kmod_backend.h
++++ b/src/panfrost/lib/kmod/pan_kmod_backend.h
+@@ -5,6 +5,8 @@
+ 
+ #pragma once
+ 
++#include <stdlib.h>
++
+ #include "util/log.h"
+ 
+ #include "pan_kmod.h"
+@@ -20,6 +22,16 @@ pan_kmod_dev_init(struct pan_kmod_dev *dev, int fd, uint32_t flags,
+                           sizeof(struct pan_kmod_bo *), 512);
+    simple_mtx_init(&dev->pending_bo_syncs.lock, mtx_plain);
+    util_dynarray_init(&dev->pending_bo_syncs.array, NULL);
++   simple_mtx_init(&dev->bo_mem.lock, mtx_plain);
++   dev->bo_mem.bytes = 0;
++   dev->bo_mem.limit = 4096ull * 1024 * 1024;
++   const char *mem_limit_mb = getenv("PANVK_MEM_LIMIT_MB");
++   if (mem_limit_mb && mem_limit_mb[0]) {
++      char *end = NULL;
++      unsigned long long mb = strtoull(mem_limit_mb, &end, 10);
++      if (end && end != mem_limit_mb)
++         dev->bo_mem.limit = (uint64_t)mb * 1024 * 1024;
++   }
+    dev->driver = *drv_info;
+    dev->fd = fd;
+    dev->flags = flags;
+@@ -37,6 +49,7 @@ pan_kmod_dev_cleanup(struct pan_kmod_dev *dev)
+    util_sparse_array_finish(&dev->handle_to_bo.array);
+    simple_mtx_destroy(&dev->handle_to_bo.lock);
+    simple_mtx_destroy(&dev->pending_bo_syncs.lock);
++   simple_mtx_destroy(&dev->bo_mem.lock);
+ }
+ 
+ static inline void *
