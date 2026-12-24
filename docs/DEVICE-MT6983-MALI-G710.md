@@ -10,7 +10,7 @@ container on a Termux Android phone.
 
 | Item | Value |
 |---|---|
-| Phone | OnePlus PHP110 |
+| Phone | OnePlus Ace 2V (PHP110) |
 | SoC | MediaTek MT6983 (Dimensity 9000) |
 | GPU | Mali-G710 MC10, `gpu_id 0xa8620004` (PanVK arch v10, CSF) |
 | Kernel | `5.10.246-android12-9`, `mali_kbase` UAPI 1.18 |

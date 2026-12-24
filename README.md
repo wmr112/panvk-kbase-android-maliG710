@@ -89,7 +89,7 @@ Notes:
 
 ## Community validation: Mali-G710 (MT6983, Termux + proot)
 
-Tested on OnePlus PHP110 (MediaTek MT6983 / Dimensity 9000, Mali-G710 MC10,
+Tested on OnePlus Ace 2V (PHP110) (MediaTek MT6983 / Dimensity 9000, Mali-G710 MC10,
 `0xa8620004`, PanVK arch v10, kbase UAPI 1.18) inside a proot Ubuntu 24.04
 container with Termux:X11 + XFCE4. Build = Mesa `5a07217f` + universal
 `g615-v11-csf` series + `jm-v7-wip` <= 0175 + `patches/local/` (`p0175`):
