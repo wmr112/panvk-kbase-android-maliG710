@@ -26,6 +26,12 @@ Directories:
   The G52 lesson: enabling Android WSI must not select the HAL-only symbol
   scheme and hide the ICD entry points.
 - `wsi/` — swapchain/acquire/present/resize, acquire-present sync.
+- `local/` — fork-local Mali-G710 / Termux fixes (BO memory cap, disable
+  MSRTSS for Zink). Applied after `jm-v7-wip` by `prepare-rc5-tree.sh` and
+  therefore included in one-click `build-glibc.sh` builds; not part of the
+  upstream release series.
+- `jm-v7-wip/` — WIP Bifrost v6/v7 + shared work staged as `git am` commits
+  after the base series (default `<= 0175` for the universal Mali-G710 tree).
 
 Rules:
 

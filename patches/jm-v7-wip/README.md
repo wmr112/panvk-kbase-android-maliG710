@@ -2,6 +2,8 @@
 
 `scripts/apply-patches.sh` does not apply these. Apply them with `git am`, in order, on top of the full series (`apply-patches.sh --profile g615-v11-csf`, which already applies jm-v7 001-005). They are `git format-patch` files and depend on each other, so plain `git apply` of one alone fails.
 
+For the universal `g615-v11-csf` tree, `scripts/prepare-rc5-tree.sh` (invoked by `scripts/build-glibc.sh`) applies these with `git am` automatically after the base series; the manual `git am` below is only needed when applying by hand.
+
 ## Renumbering (v7wip-order): file order = apply order
 
 The files are now numbered so that `git am patches/jm-v7-wip/00*.patch` (glob order) on the 197-patch base (`ab7d630`) reproduces the v7gDI tree (`/home/flux/src/mesa-v7DI`, `v7DI-full`, 0b26a4a). Patch contents are unchanged; subjects keep their "jm-v7 NNN" numbers. Verified in `/home/flux/src/mesa-v7wip-order`: the result differs from 0b26a4a only in `PANVK_DEBUG_RIA2` (`1 << 30` here, the M14 fix in 0019; the v7DI build still had `1 << 29`, colliding with `BC_TIMING`).

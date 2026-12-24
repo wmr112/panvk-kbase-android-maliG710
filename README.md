@@ -4,6 +4,14 @@
   Open Mesa <b>PanVK</b> Vulkan driver for Android Mali GPUs (Bifrost, Valhall and 5th Gen, arch v6 to v14), talking directly to the vendor <code>mali_kbase</code> kernel driver.
 </p>
 
+> [!NOTE]
+> **This is the `wmr112/panvk-kbase-android-maliG710` fork.**
+> `main` tracks upstream plus Mali-G710 MC10 (MediaTek MT6983, Termux + proot Ubuntu) validation,
+> the Zink/BO memory fixes in [`patches/local/`](patches/local/) and a one-click glibc build
+> (`scripts/build-glibc.sh`). `compute` is `main` plus build-script overrides for compute builds.
+> The upstream release/PanPlay/PanProbe links below document the base project; this fork has no
+> separate release tags yet.
+
 <p align="center">
   <a href="https://t.me/+E-NhUATmkqE5ODg1"><img src="https://img.shields.io/badge/Telegram-Join%20testers-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Join the Telegram testers group"></a>
   <a href="https://github.com/zenithblue-oss/panvk-kbase-android/releases"><img src="https://img.shields.io/github/v/release/zenithblue-oss/panvk-kbase-android?include_prereleases&sort=date&style=for-the-badge&label=driver&color=orange" alt="Latest driver release"></a>
@@ -107,16 +115,29 @@ Notes:
 
 ## Community validation: Mali-G710 (MT6983, Termux + proot)
 
-Verified locally on a OnePlus PHP110 (MediaTek Dimensity 9000, Mali-G710 MC10,
-`0xa8620004`, kbase UAPI 1.18) using the glibc ICD inside a proot Ubuntu 24.04
-container with Termux:X11 + XFCE4:
+Tested on OnePlus PHP110 (MediaTek MT6983 / Dimensity 9000, Mali-G710 MC10,
+`0xa8620004`, PanVK arch v10, kbase UAPI 1.18) inside a proot Ubuntu 24.04
+container with Termux:X11 + XFCE4. Build = Mesa `5a07217f` + universal
+`g615-v11-csf` series + `jm-v7-wip` <= 0175 + `patches/local/` (`p0175`):
 
 - `vulkaninfo --summary`: `deviceName = Mali-G710 MC10`, `driverName = panvk`, Vulkan 1.4.363
-- `vkmark --winsys xcb` all 7 scenes (800x600): Score 463
-- OpenGL through Zink: `zink Vulkan 1.4(Mali-G710 MC10 (MESA_PANVK))`, `glxgears` ~205-248 FPS
+- `vkmark` (800x600): **~388-463** depending on run/desktop; with forced lavapipe
+  (`VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json`) the same vkmark scores
+  about **90** on this device (~4x difference, so the PanVK path is active).
+- OpenGL through Zink: `zink Vulkan 1.4(Mali-G710 MC10 (MESA_PANVK))`;
+  `glxgears` ~205-248 FPS; the XFCE4 desktop works.
+- Zink texture memory blow-up fixed by `patches/local/002-panvk-disable-msrtss-for-zink.patch`
+  (MSRTSS is no longer advertised); `patches/local/001-pan_kmod-bo-memory-limit.patch`
+  hard-caps live pan_kmod BO bytes at 4 GiB by default (`PANVK_MEM_LIMIT_MB=<MiB>`
+  override, `0` disables).
+- Runtime note for x86_64 games: box64 0.4.5 + this driver runs Human Resource
+  Machine and PlantsVsZombies on the same desktop; PvZ needs
+  `BOX64_EMULATED_LIBS=libz.so.1:libSDL2-2.0.so.0` (box64's native SDL2 wrapper
+  lacks `SDL_RWsize`, and native zlib's `inflateReset2` does not bridge x86
+  callbacks).
 
 See [docs/DEVICE-MT6983-MALI-G710.md](docs/DEVICE-MT6983-MALI-G710.md) for
-build/runtime steps and notes.
+build/runtime steps and exact commands.
 
 ## Known issues
 
@@ -125,25 +146,79 @@ build/runtime steps and notes.
 - Direct3D 12 feature level 12_x is not supported (reported unsupported, runs as 11_1).
 - Small slowdowns in single runs on v6, v7 and v10 PanPlay cubes need an A/B on a second device.
 - v15 is not fully supported.
+- Mali-G710 / kbase UAPI 1.18 logs `KBASE_IOCTL_MEM_ALLOC_EX failed ... trying KBASE_IOCTL_MEM_ALLOC`;
+  this fallback is harmless.
+- X11 WSI on this stack uses software readback; the first frames calibrate cached/uncached
+  readback and may hitch briefly on a cold run.
+- `compute` branch builds may need `PANVK_PLATFORMS` / `PANVK_CPP_LINK_ARGS` overrides in
+  `scripts/build-android.sh`; they are intentionally not part of `main`.
 
 ## Building
 
+### One-click glibc build (Mali-G710 / Termux + proot Ubuntu)
+
+Inside the proot Ubuntu 24.04 container, from the repo root:
+
 ```sh
-./scripts/fetch-mesa.sh
-./scripts/apply-patches.sh --profile <profile>
-./scripts/build-android.sh --profile <profile>
-./scripts/validate-binary.sh --abi android dist/android-<profile>/libvulkan_panfrost.so
-./scripts/package-android-adpkg.sh --profile <profile>
+./scripts/build-glibc.sh --profile g615-v11-csf --jobs 4
 ```
 
-The release driver is one universal `.so` for v6 to v14, built from the tree that `scripts/prepare-rc5-tree.sh` prepares (all patch families applied in strict mode). The per-arch profiles in `profiles/` (`g52-v7-jm`, `g57-v9-jm`, `g610-v10-csf`, `g615-v11-csf`, `g720-v12-csf`) are for single-arch development builds. See [`docs/RELEASE.md`](docs/RELEASE.md) for the release process and tags (`panvk-kbase-v<version>` for the driver, `panplay-v<version>` and `panprobe-v<version>` for the apps). The exact Mesa commit is pinned in `sources.lock`.
+The script:
+1. fetches pinned Mesa `5a07217f` into `work/mesa` if missing (`scripts/fetch-mesa.sh`);
+2. prepares the universal tree with `scripts/prepare-rc5-tree.sh` if
+   `work/mesa/.panvk-patchlevel` is absent: 228 base-series patches +
+   `jm-v7-wip` 0006..0175 (170) + `patches/local/` (2), committed per patch,
+   writing `.panvk-patchlevel = p0175`;
+3. configures/builds `build/linux-glibc` (incremental; `--clean` wipes only the
+   build dir) and writes `dist/glibc-g615-v11-csf/libvulkan_panfrost.so` and
+   `dist/glibc-g615-v11-csf/panfrost_icd.aarch64.json`;
+4. runs static validation (`scripts/validate-binary.sh --abi glibc`).
+
+`--mesa DIR` selects an already prepared tree; `--build-dir DIR` selects a
+separate build directory (useful for testing a clean tree without touching
+`build/linux-glibc`). Prerequisites: `clang` 18 + `lld`, `bison`, `flex`,
+`llvm-config-18`, `ninja`, `python3`, `pkg-config`, Meson >= 1.4 (1.12.1 tested
+via pip), plus X11/Wayland development headers for `-Dplatforms=x11,wayland`.
+
+### Android Bionic + glibc via build-all.sh
+
+With an Android NDK available (`$ANDROID_NDK_ROOT` or `/opt/android-sdk/ndk`):
+
+```sh
+./scripts/build-all.sh --profile g615-v11-csf --jobs 4
+```
+
+`build-all.sh` builds glibc first (which fetches/prepares `work/mesa`), then the
+Android host codegen tools and the Bionic ICD (`build/android-bionic` ->
+`dist/android-<profile>/`). Use `--skip-android` or `--skip-glibc` as needed.
+
+### Manual steps (release tree / single-arch development)
+
+```sh
+./scripts/fetch-mesa.sh
+./scripts/prepare-rc5-tree.sh --mesa work/mesa   # strict universal tree (p0175)
+./scripts/bootstrap-host-tools.sh               # Android host codegen tools
+./scripts/build-android.sh --profile g615-v11-csf --api 29
+./scripts/validate-binary.sh --abi android dist/android-g615-v11-csf/libvulkan_panfrost.so
+./scripts/package-android-adpkg.sh --profile g615-v11-csf
+```
+
+The release driver is one universal `.so` for v6 to v14, built from the tree that
+`scripts/prepare-rc5-tree.sh` prepares (all patch families plus `patches/local/`
+applied in strict mode). The per-arch profiles in `profiles/` (`g52-v7-jm`,
+`g57-v9-jm`, `g610-v10-csf`, `g615-v11-csf`, `g720-v12-csf`) are for single-arch
+development builds; `scripts/apply-patches.sh` is the lower-level worktree
+patcher for those experiments. See [`docs/RELEASE.md`](docs/RELEASE.md) for the
+release process and tags (`panvk-kbase-v<version>` for the driver,
+`panplay-v<version>` and `panprobe-v<version>` for the apps). The exact Mesa
+commit is pinned in `sources.lock`.
 
 ## Layout
 
 ```text
 sources.lock          exact Mesa commit + reference repos (no moving branches)
 profiles/             per-GPU Kbase profiles (arch/gpu-id/frontend/uapi)
-patches/              qualified patch families
+patches/              qualified patch families + local/ Mali-G710 fixes
 meson/                cross files (android-aarch64, linux-aarch64-native)
 scripts/              fetch / patch / build / package / validate / release
 tests/                kbase-probe, vulkan-smoke, compute, offscreen, ahb, ...

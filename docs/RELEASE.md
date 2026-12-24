@@ -60,6 +60,7 @@ After severe fault: save logs + kernel evidence, stop, reboot if needed.
 - Build assets from a clean worktree of the release commit, not the dirty
   working tree; confirm the patch series applies on the pinned Mesa base.
   The universal driver's tree is `scripts/prepare-rc5-tree.sh --mesa <fresh
-  5a07217f worktree>` (strict; its defaults, csf-v11 <= 233 and jm-v7-wip
-  <= 0139, are build 115c), built with `MESA=<that tree>
-  scripts/build-android.sh --profile g615-v11-csf --api 29`.
+  5a07217f worktree>` (strict; its defaults, csf-v11 <= 233, jm-v7-wip
+  <= 0175 and `patches/local/`, give the p0175 Mali-G710 tree), built with
+  `scripts/build-android.sh --profile g615-v11-csf --api 29`; for the glibc
+  ICD use `scripts/build-glibc.sh --profile g615-v11-csf --jobs 4`.
