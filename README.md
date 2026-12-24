@@ -9,6 +9,7 @@
 > `main` tracks upstream plus Mali-G710 MC10 (MediaTek MT6983, Termux + proot Ubuntu) validation,
 > the Zink/BO memory fixes in [`patches/local/`](patches/local/) and a one-click glibc build
 > (`scripts/build-glibc.sh`). `compute` is `main` plus build-script overrides for compute builds.
+> This fork publishes glibc packages as `g710-glibc-<date>` releases (see [Install / Usage](#install--usage-this-fork)).
 > Upstream releases and the PanPlay/PanProbe apps belong to the upstream project and are **not**
 > built, installed or tested by this fork.
 
@@ -49,7 +50,18 @@ Upstream ships two Android apps: **PanPlay** (`apps/panvk-launcher`, a Wine/Prot
 
 ## Install / Usage (this fork)
 
-No prebuilt release assets are published from this fork yet. Build the glibc ICD from source (see [Building](#building) and [docs/DEVICE-MT6983-MALI-G710.md](docs/DEVICE-MT6983-MALI-G710.md)), install `libvulkan_panfrost.so` and `panfrost_icd.aarch64.json`, and select it with `VK_ICD_FILENAMES` / `VK_DRIVER_FILES`. For PanPlay/PanProbe use the upstream releases; they are outside this fork's tested scope.
+Prebuilt glibc ICD packages are published under this fork's releases:
+
+- [`g710-glibc-20261221`](https://github.com/wmr112/panvk-kbase-android-maliG710/releases/tag/g710-glibc-20261221) — current: includes `patches/local/` memory fixes (BO cap + MSRTSS disable)
+- [`g710-glibc-20261220`](https://github.com/wmr112/panvk-kbase-android-maliG710/releases/tag/g710-glibc-20261220) — initial Mali-G710 glibc build
+
+Each release attaches `Mesa-PanVK-26.3.0-devel-<sha>-g710-glibc.tar.xz` plus `SHA256SUMS.txt`,
+`SOURCE.json` and `VALIDATION.json`. Verify the checksum, install `libvulkan_panfrost.so` and
+`panfrost_icd.aarch64.json`, and select the ICD with `VK_ICD_FILENAMES` / `VK_DRIVER_FILES`
+(see [docs/DEVICE-MT6983-MALI-G710.md](docs/DEVICE-MT6983-MALI-G710.md)). To build from source
+instead, see [Building](#building).
+
+For PanPlay/PanProbe use the upstream releases; they are outside this fork's tested scope.
 
 ## Upstream validation (historical, not re-tested by this fork)
 
@@ -149,8 +161,9 @@ applied in strict mode). The per-arch profiles in `profiles/` (`g52-v7-jm`,
 `g57-v9-jm`, `g610-v10-csf`, `g615-v11-csf`, `g720-v12-csf`) are for single-arch
 development builds; `scripts/apply-patches.sh` is the lower-level worktree
 patcher for those experiments. See [`docs/RELEASE.md`](docs/RELEASE.md) for the
-release process used by upstream (including its app tags). This fork has not
-published any release tags yet. The exact Mesa commit is pinned in `sources.lock`.
+release process used by upstream (including its app tags). This fork publishes glibc
+releases as `g710-glibc-<date>` tags; see Releases. The exact Mesa commit is pinned in
+`sources.lock`.
 
 ## Layout
 
